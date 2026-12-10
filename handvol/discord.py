@@ -1,14 +1,18 @@
 """Find-or-launch Discord on Windows.
 
 If Discord is already running, bring its main window to the foreground without
-moving it. Otherwise launch via the Squirrel updater stub at
-``%LOCALAPPDATA%\\Discord\\Update.exe``, which is the standard per-user install
-path — Discord has no system-wide URI scheme for plain launch.
+moving it. Otherwise launch un-elevated via the registered ``discord:`` URI
+handler when its exe still exists. Fall back to the Squirrel updater stub at
+``%LOCALAPPDATA%\\Discord\\Update.exe`` (standard per-user install path), which
+needs ``--processStart`` args that the un-elevated shell route cannot forward.
 """
 import ctypes
 import os
 import subprocess
+import winreg
 from ctypes import wintypes
+
+from handvol.launch import launch_unelevated
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -113,6 +117,31 @@ def _discord_updater_path():
     return None
 
 
+def _discord_uri_handler_exe():
+    """Exe registered for the discord: URI scheme, if it still exists on disk.
+
+    Reads the default value of HKCR\\discord\\shell\\open\\command, e.g.
+    ``"C:\\...\\Discord\\app-1.0.9271\\Discord.exe" --url -- "%1"``, and
+    returns the quoted exe path. None on registry/parse failure or if the
+    path no longer exists.
+    """
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"discord\shell\open\command") as key:
+            command, _ = winreg.QueryValueEx(key, "")
+    except OSError:
+        return None
+    if not isinstance(command, str):
+        return None
+    command = command.strip()
+    if not command.startswith('"'):
+        return None
+    end = command.find('"', 1)
+    if end <= 1:
+        return None
+    exe = command[1:end]
+    return exe if os.path.exists(exe) else None
+
+
 def focus_or_launch():
     """Bring Discord to focus if running; launch it otherwise. Returns one of
     'focused', 'launched', 'failed' for logging."""
@@ -123,6 +152,13 @@ def focus_or_launch():
             return "focused"
         except Exception:
             return "failed"
+    # Prefer the discord: URI through the desktop shell so Discord starts
+    # un-elevated, matching the Spotify fix (Electron apps share Spotify's
+    # Chromium base, which broke under HandVol's admin token). The
+    # handler points at a versioned app folder that goes stale after updates,
+    # so only use it when its exe still exists.
+    if _discord_uri_handler_exe() is not None:
+        return "launched" if launch_unelevated("discord:") else "failed"
     updater = _discord_updater_path()
     if updater is None:
         return "failed"

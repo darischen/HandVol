@@ -3,11 +3,14 @@
 If Spotify is already running, bring its main window to the foreground without
 moving it (no SetWindowPos call, so it stays on whatever monitor the user
 parked it on). Otherwise launch via the ``spotify:`` URI scheme so we don't
-have to hardcode an install path.
+have to hardcode an install path. The launch goes through
+``launch_unelevated`` because Spotify's CEF refuses to start elevated.
 """
 import ctypes
 import os
 from ctypes import wintypes
+
+from handvol.launch import launch_unelevated
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -112,13 +115,9 @@ def focus_or_launch():
             return "focused"
         except Exception:
             return "failed"
-    try:
-        # ShellExecute via os.startfile invokes the registered handler for the
-        # spotify: URI scheme — same path Spotify uses for click-to-play links.
-        os.startfile("spotify:")
-        return "launched"
-    except OSError:
-        return "failed"
+    # Route the spotify: URI through the desktop shell so Spotify starts
+    # un-elevated; its CEF refuses to run with HandVol's admin token.
+    return "launched" if launch_unelevated("spotify:") else "failed"
 
 
 def exit_spotify():
