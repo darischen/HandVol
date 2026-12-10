@@ -77,10 +77,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
+          # Hand-written patch notes live in release-notes/v<version>.md. When
+          # present, gh prepends them above the auto-generated commit list.
+          NOTES_ARGS=()
+          NOTES_FILE="release-notes/v${VERSION}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            NOTES_ARGS=(--notes-file "$NOTES_FILE")
+          fi
           gh release create "v${VERSION}" \
             "dist/HandVol-${VERSION}-Installer.exe" \
             --title "HandVol v${VERSION}" \
-            --generate-notes
+            --generate-notes \
+            "${NOTES_ARGS[@]}"
 
       - name: Upload installer artifact (dry run)
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}

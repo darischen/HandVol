@@ -6,8 +6,9 @@ Supports the regular and Insiders builds.
 """
 import ctypes
 import os
-import subprocess
 from ctypes import wintypes
+
+from handvol.launch import launch_unelevated
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -133,8 +134,6 @@ def focus_or_launch():
     exe = _vscode_exe_path()
     if exe is None:
         return "failed"
-    try:
-        subprocess.Popen([exe], close_fds=True)
-        return "launched"
-    except OSError:
-        return "failed"
+    # Launch un-elevated through the desktop shell, matching the Spotify fix:
+    # an admin-token child is one Chromium update away from failing to start.
+    return "launched" if launch_unelevated(exe) else "failed"
